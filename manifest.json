@@ -1,0 +1,9 @@
+{
+  "name": "DBS Football Analyst",
+  "short_name": "DBS Analyst",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071a14",
+  "theme_color": "#09251b",
+  "icons": []
+}

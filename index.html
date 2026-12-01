@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#09251b"><link rel="manifest" href="/manifest.json">
+<title>DBS Football Analyst</title>
+<style>
+:root{--bg:#071a14;--panel:#10291f;--line:#28513e;--green:#42d392;--muted:#a8c2b4}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(155deg,#071a14,#10291f);color:#f4fff8;font:16px system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:22px 15px 48px}.brand{font-size:12px;letter-spacing:3px;color:var(--green);font-weight:850}
+h1{font-size:30px;line-height:1.05;margin:8px 0}.sub{color:var(--muted);margin:0 0 22px}
+.panel,.match{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:#071a14;color:white;font-size:16px}
+button{border:0;border-radius:12px;padding:14px 17px;background:var(--green);color:#062016;font-weight:800;font-size:15px;width:100%;margin-top:12px}
+.secondary{background:#1b3b2d;color:#eafff2;border:1px solid var(--line);width:auto;padding:9px 12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}.remove{color:#ffb4a8;background:#3a211e;border:0;padding:8px;width:auto}
+#status{color:var(--muted);white-space:pre-wrap;margin-top:14px}.report{white-space:pre-wrap;line-height:1.6;color:#e4f5eb}
+.note{font-size:12px;color:var(--muted);line-height:1.5}.pill{display:inline-block;padding:5px 9px;border-radius:20px;background:#183d2c;color:#9ef0c8;font-size:11px}
+</style></head>
+<body><main>
+<div class="brand">DBS SPORTS INTELLIGENCE</div>
+<h1>Football Match Analyst</h1>
+<p class="sub">Research-led previews for up to five football fixtures.</p>
+<div class="panel">
+ <div class="top"><strong>Match input</strong><span class="pill">MAX 5 FIXTURES</span></div>
+ <p class="note">Enter teams below or import a CSV with columns: home, away, league, kickoff.</p>
+ <label for="csv">Import CSV (optional)</label><input id="csv" type="file" accept=".csv,text/csv">
+</div>
+<div id="matches"></div>
+<button class="secondary" onclick="addMatch()" id="add">+ Add another match</button>
+<button onclick="analyze()">Analyze matches</button>
+<div id="status" role="status"></div><div id="results"></div>
+<p class="note">For match study and information only. AI analysis can be incomplete or inaccurate. Verify important team news independently. No outcome is guaranteed.</p>
+</main>
+<script>
+const container=document.getElementById('matches');
+function addMatch(data={}){if(container.children.length>=5)return;const n=container.children.length+1,c=document.createElement('section');c.className='match';
+c.innerHTML=`<div class="top"><strong>Match ${n}</strong><button class="remove" type="button">Remove</button></div>
+<label>Home team</label><input class="home" maxlength="80" placeholder="e.g. Arsenal">
+<label>Away team</label><input class="away" maxlength="80" placeholder="e.g. Chelsea">
+<label>League / competition (optional)</label><input class="league" maxlength="100" placeholder="e.g. Premier League">
+<label>Kickoff (optional)</label><input class="kickoff" maxlength="80" placeholder="e.g. 2026-12-05 17:30">`;
+container.appendChild(c);
+for(const k of ['home','away','league','kickoff'])if(data[k])c.querySelector('.'+k).value=data[k];
+c.querySelector('.remove').onclick=()=>{c.remove();renumber()};renumber()}
+function renumber(){[...container.children].forEach((e,i)=>e.querySelector('strong').textContent='Match '+(i+1));document.getElementById('add').disabled=container.children.length>=5}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function parseCSV(text){
+ const rows=[];let row=[],field='',quoted=false;
+ for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];
+  if(ch==='"'&&quoted&&next==='"'){field+='"';i++}
+  else if(ch==='"')quoted=!quoted;
+  else if(ch===','&&!quoted){row.push(field.trim());field=''}
+  else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&next==='\n')i++;row.push(field.trim());if(row.some(x=>x))rows.push(row);row=[];field=''}
+  else field+=ch;
+ }
+ row.push(field.trim());if(row.some(x=>x))rows.push(row);
+ if(!rows.length)return [];
+ const headers=rows.shift().map(x=>x.toLowerCase());
+ return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]||''])))
+ .filter(x=>x.home&&x.away).slice(0,5);
+}
+document.getElementById('csv').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{const data=parseCSV(await file.text());if(!data.length)throw Error('No valid rows. Check the CSV headers: home, away, league, kickoff.');
+ container.innerHTML='';data.forEach(addMatch);document.getElementById('status').textContent=`Imported ${data.length} match(es).`}
+ catch(err){document.getElementById('status').textContent=err.message}
+});
+async function analyze(){
+ const matches=[...container.children].map(e=>({home:e.querySelector('.home').value.trim(),away:e.querySelector('.away').value.trim(),league:e.querySelector('.league').value.trim(),kickoff:e.querySelector('.kickoff').value.trim()}));
+ if(!matches.length||matches.some(m=>!m.home||!m.away)){alert('Enter both teams for every match.');return}
+ const status=document.getElementById('status'),out=document.getElementById('results');status.textContent='Researching and preparing previews…';out.innerHTML='';
+ try{const r=await fetch('/.netlify/functions/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({matches})});
+ const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');
+ out.innerHTML=d.reports.map((x,i)=>`<section class="panel"><div class="brand">MATCH ${i+1}</div><h2>${esc(x.home)} vs ${esc(x.away)}</h2><div class="note">${esc([x.league,x.kickoff].filter(Boolean).join(' • '))}</div><div class="report">${esc(x.report)}</div></section>`).join('');
+ status.textContent='Analysis complete.'}
+ catch(e){status.textContent='Unable to analyze: '+e.message}
+}
+addMatch();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+</script></body></html>
